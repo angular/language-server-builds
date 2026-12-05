@@ -1,7 +1,7 @@
 {
   "name": "@angular/language-server",
   "description": "LSP server for Angular Language Service",
-  "version": "22.3.2+sha-733a94a",
+  "version": "22.3.2+sha-9c3bb23",
   "repository": {
     "type": "git",
     "url": "https://github.com/angular/angular.git",
@@ -17,7 +17,7 @@
     "ngserver": "./bin/ngserver"
   },
   "dependencies": {
-    "@angular/language-service": "github:angular/language-service-builds#22.3.2+sha-733a94a",
+    "@angular/language-service": "github:angular/language-service-builds#22.3.2+sha-9c3bb23",
     "typescript": "6.0.3"
   },
   "devDependencies": {
