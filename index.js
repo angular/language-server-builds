@@ -308981,9 +308981,31 @@ var init_htmlLanguageService = __esm({
   }
 });
 
-// vscode-ng-language-service/server/src/handlers/folding.js
-var require_folding = __commonJS({
-  "vscode-ng-language-service/server/src/handlers/folding.js"(exports2) {
+// vscode-ng-language-service/server/src/shared/embedded_folding.js
+var require_embedded_folding = __commonJS({
+  "vscode-ng-language-service/server/src/shared/embedded_folding.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.getInlineEmbeddedFoldingRanges = getInlineEmbeddedFoldingRanges;
+    var vscode_css_languageservice_1 = (init_cssLanguageService(), __toCommonJS(cssLanguageService_exports));
+    var vscode_html_languageservice_1 = (init_htmlLanguageService(), __toCommonJS(htmlLanguageService_exports));
+    var vscode_languageserver_textdocument_1 = (init_main2(), __toCommonJS(main_exports));
+    var embedded_support_1 = require_embedded_support();
+    var htmlLS = (0, vscode_html_languageservice_1.getLanguageService)();
+    var scssLS = (0, vscode_css_languageservice_1.getSCSSLanguageService)();
+    function getInlineEmbeddedFoldingRanges(uri, sf) {
+      const virtualHtmlDocContents = (0, embedded_support_1.getHTMLVirtualContent)(sf);
+      const virtualHtmlDoc = vscode_languageserver_textdocument_1.TextDocument.create(uri, "html", 0, virtualHtmlDocContents);
+      const virtualScssDocContents = (0, embedded_support_1.getSCSSVirtualContent)(sf);
+      const virtualScssDoc = vscode_languageserver_textdocument_1.TextDocument.create(uri, "scss", 0, virtualScssDocContents);
+      return [...htmlLS.getFoldingRanges(virtualHtmlDoc), ...scssLS.getFoldingRanges(virtualScssDoc)];
+    }
+  }
+});
+
+// vscode-ng-language-service/server/src/shared/lsp_converters.js
+var require_lsp_converters = __commonJS({
+  "vscode-ng-language-service/server/src/shared/lsp_converters.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? function(o2, m2, k, k2) {
       if (k2 === void 0)
@@ -309030,15 +309052,162 @@ var require_folding = __commonJS({
       };
     }();
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.onFoldingRanges = onFoldingRanges;
+    exports2.getDocumentSymbolsConfig = getDocumentSymbolsConfig;
+    exports2.outliningSpansToFoldingRanges = outliningSpansToFoldingRanges;
+    exports2.linkedEditingRangeToLsp = linkedEditingRangeToLsp;
+    exports2.selectionRangeToLsp = selectionRangeToLsp;
+    exports2.scriptElementKindToSymbolKind = scriptElementKindToSymbolKind;
+    exports2.convertTemplateSymbol = convertTemplateSymbol;
+    exports2.convertTemplateSymbols = convertTemplateSymbols;
+    exports2.createTemplateContainerSymbol = createTemplateContainerSymbol;
     var lsp = __importStar(require_main4());
-    var vscode_html_languageservice_1 = (init_htmlLanguageService(), __toCommonJS(htmlLanguageService_exports));
-    var vscode_css_languageservice_1 = (init_cssLanguageService(), __toCommonJS(cssLanguageService_exports));
-    var vscode_languageserver_textdocument_1 = (init_main2(), __toCommonJS(main_exports));
-    var embedded_support_1 = require_embedded_support();
+    var config_1 = require_config();
+    function getDocumentSymbolsConfig(connection, scopeUri) {
+      return __async(this, null, function* () {
+        var _a3;
+        const [config] = yield (0, config_1.getWorkspaceConfiguration)(connection, [
+          { scopeUri, section: "angular.documentSymbols" }
+        ]);
+        return {
+          enabled: (config === null || config === void 0 ? void 0 : config.enabled) !== false,
+          showImplicitForVariables: (_a3 = config === null || config === void 0 ? void 0 : config.showImplicitForVariables) !== null && _a3 !== void 0 ? _a3 : false
+        };
+      });
+    }
+    function outliningSpansToFoldingRanges(spans, spanToRange) {
+      const ranges = [];
+      for (const outliningSpan of spans) {
+        if (outliningSpan.textSpan.length < 0) {
+          continue;
+        }
+        const range = spanToRange({
+          start: outliningSpan.textSpan.start,
+          length: outliningSpan.textSpan.length
+        });
+        const endLine = Math.max(range.end.line - 1, range.start.line);
+        ranges.push(lsp.FoldingRange.create(range.start.line, endLine));
+      }
+      return ranges;
+    }
+    function linkedEditingRangeToLsp(linked, spanToRange) {
+      if (!linked || linked.ranges.length === 0) {
+        return null;
+      }
+      return {
+        ranges: linked.ranges.map((span) => spanToRange(span)),
+        wordPattern: linked.wordPattern
+      };
+    }
+    function selectionRangeToLsp(selectionRange, spanToRange) {
+      return {
+        range: spanToRange(selectionRange.textSpan),
+        parent: selectionRange.parent !== void 0 ? selectionRangeToLsp(selectionRange.parent, spanToRange) : void 0
+      };
+    }
+    function scriptElementKindToSymbolKind(kind) {
+      switch (kind) {
+        case "module":
+          return lsp.SymbolKind.Module;
+        case "class":
+        case "local class":
+          return lsp.SymbolKind.Class;
+        case "interface":
+          return lsp.SymbolKind.Interface;
+        case "type":
+        case "type parameter":
+          return lsp.SymbolKind.TypeParameter;
+        case "enum":
+          return lsp.SymbolKind.Enum;
+        case "enum member":
+          return lsp.SymbolKind.EnumMember;
+        case "var":
+        case "local var":
+        case "parameter":
+        case "let":
+        case "alias":
+          return lsp.SymbolKind.Variable;
+        case "function":
+        case "local function":
+        case "call":
+          return lsp.SymbolKind.Function;
+        case "method":
+          return lsp.SymbolKind.Method;
+        case "getter":
+        case "setter":
+          return lsp.SymbolKind.Property;
+        case "property":
+          return lsp.SymbolKind.Field;
+        case "constructor":
+        case "construct":
+          return lsp.SymbolKind.Constructor;
+        case "index":
+          return lsp.SymbolKind.Key;
+        case "const":
+          return lsp.SymbolKind.Constant;
+        default:
+          return lsp.SymbolKind.Variable;
+      }
+    }
+    function convertTemplateSymbol(symbol, spanToRange) {
+      if (!symbol.spans || symbol.spans.length === 0) {
+        return null;
+      }
+      const range = spanToRange(symbol.spans[0]);
+      const selectionRange = symbol.nameSpan ? spanToRange(symbol.nameSpan) : range;
+      const children = [];
+      if (symbol.childItems) {
+        for (const child of symbol.childItems) {
+          const childSymbol = convertTemplateSymbol(child, spanToRange);
+          if (childSymbol) {
+            children.push(childSymbol);
+          }
+        }
+      }
+      const kind = symbol.lspKind !== void 0 ? symbol.lspKind : scriptElementKindToSymbolKind(symbol.kind);
+      return {
+        name: symbol.text,
+        kind,
+        range,
+        selectionRange,
+        children: children.length > 0 ? children : void 0
+      };
+    }
+    function convertTemplateSymbols(symbols, spanToRange) {
+      const result = [];
+      for (const symbol of symbols) {
+        const converted = convertTemplateSymbol(symbol, spanToRange);
+        if (converted) {
+          result.push(converted);
+        }
+      }
+      return result;
+    }
+    function createTemplateContainerSymbol(templateSymbols) {
+      const first = templateSymbols[0];
+      const last = templateSymbols[templateSymbols.length - 1];
+      return {
+        name: "(template)",
+        kind: lsp.SymbolKind.Namespace,
+        range: {
+          start: first.range.start,
+          end: last.range.end
+        },
+        selectionRange: first.selectionRange,
+        children: templateSymbols
+      };
+    }
+  }
+});
+
+// vscode-ng-language-service/server/src/handlers/folding.js
+var require_folding = __commonJS({
+  "vscode-ng-language-service/server/src/handlers/folding.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.onFoldingRanges = onFoldingRanges;
+    var embedded_folding_1 = require_embedded_folding();
+    var lsp_converters_1 = require_lsp_converters();
     var utils_1 = require_utils();
-    var htmlLS = (0, vscode_html_languageservice_1.getLanguageService)();
-    var scssLS = (0, vscode_css_languageservice_1.getSCSSLanguageService)();
     function onFoldingRanges(session, params) {
       var _a3, _b;
       const lsInfo = session.getLSAndScriptInfo(params.textDocument);
@@ -309047,14 +309216,7 @@ var require_folding = __commonJS({
       }
       const { scriptInfo, languageService } = lsInfo;
       const angularOutliningSpans = languageService.getOutliningSpans(scriptInfo.fileName);
-      const angularFoldingRanges = angularOutliningSpans.map((outliningSpan) => {
-        const range = (0, utils_1.tsTextSpanToLspRange)(scriptInfo, {
-          start: outliningSpan.textSpan.start,
-          length: outliningSpan.textSpan.length
-        });
-        const endLine = Math.max(range.end.line - 1, range.start.line);
-        return lsp.FoldingRange.create(range.start.line, endLine);
-      });
+      const angularFoldingRanges = (0, lsp_converters_1.outliningSpansToFoldingRanges)(angularOutliningSpans, (span) => (0, utils_1.tsTextSpanToLspRange)(scriptInfo, span));
       if (!((_a3 = params.textDocument.uri) === null || _a3 === void 0 ? void 0 : _a3.endsWith("ts"))) {
         return angularFoldingRanges;
       }
@@ -309062,13 +309224,8 @@ var require_folding = __commonJS({
       if (sf === void 0) {
         return null;
       }
-      const virtualHtmlDocContents = (0, embedded_support_1.getHTMLVirtualContent)(sf);
-      const virtualHtmlDoc = vscode_languageserver_textdocument_1.TextDocument.create(params.textDocument.uri.toString(), "html", 0, virtualHtmlDocContents);
-      const virtualScssDocContents = (0, embedded_support_1.getSCSSVirtualContent)(sf);
-      const virtualScssDoc = vscode_languageserver_textdocument_1.TextDocument.create(params.textDocument.uri.toString(), "scss", 0, virtualScssDocContents);
       return [
-        ...htmlLS.getFoldingRanges(virtualHtmlDoc),
-        ...scssLS.getFoldingRanges(virtualScssDoc),
+        ...(0, embedded_folding_1.getInlineEmbeddedFoldingRanges)(params.textDocument.uri.toString(), sf),
         ...angularFoldingRanges
       ];
     }
@@ -309081,6 +309238,7 @@ var require_selection_range = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.onSelectionRanges = onSelectionRanges;
+    var lsp_converters_1 = require_lsp_converters();
     var utils_1 = require_utils();
     function onSelectionRanges(session, params) {
       const lsInfo = session.getLSAndScriptInfo(params.textDocument);
@@ -309088,6 +309246,7 @@ var require_selection_range = __commonJS({
         return null;
       }
       const { scriptInfo, languageService } = lsInfo;
+      const spanToRange = (span) => (0, utils_1.tsTextSpanToLspRange)(scriptInfo, span);
       const results = [];
       for (const position of params.positions) {
         const offset = (0, utils_1.lspPositionToTsPosition)(scriptInfo, position);
@@ -309095,15 +309254,9 @@ var require_selection_range = __commonJS({
         if (selectionRange === void 0) {
           return null;
         }
-        results.push(tsSelectionRangeToLsp(selectionRange, scriptInfo));
+        results.push((0, lsp_converters_1.selectionRangeToLsp)(selectionRange, spanToRange));
       }
       return results.length > 0 ? results : null;
-    }
-    function tsSelectionRangeToLsp(selectionRange, scriptInfo) {
-      return {
-        range: (0, utils_1.tsTextSpanToLspRange)(scriptInfo, selectionRange.textSpan),
-        parent: selectionRange.parent !== void 0 ? tsSelectionRangeToLsp(selectionRange.parent, scriptInfo) : void 0
-      };
     }
   }
 });
@@ -309283,6 +309436,7 @@ var require_linked_editing_range = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.onLinkedEditingRange = onLinkedEditingRange;
+    var lsp_converters_1 = require_lsp_converters();
     var utils_1 = require_utils();
     function onLinkedEditingRange(session, params) {
       const lsInfo = session.getLSAndScriptInfo(params.textDocument);
@@ -309292,14 +309446,7 @@ var require_linked_editing_range = __commonJS({
       const { languageService, scriptInfo } = lsInfo;
       const offset = (0, utils_1.lspPositionToTsPosition)(scriptInfo, params.position);
       const linkedEditingRanges = languageService.getLinkedEditingRangeAtPosition(scriptInfo.fileName, offset);
-      if (!linkedEditingRanges || linkedEditingRanges.ranges.length === 0) {
-        return null;
-      }
-      const ranges = linkedEditingRanges.ranges.map((span) => (0, utils_1.tsTextSpanToLspRange)(scriptInfo, span));
-      return {
-        ranges,
-        wordPattern: linkedEditingRanges.wordPattern
-      };
+      return (0, lsp_converters_1.linkedEditingRangeToLsp)(linkedEditingRanges, (span) => (0, utils_1.tsTextSpanToLspRange)(scriptInfo, span));
     }
   }
 });
@@ -309357,31 +309504,27 @@ var require_document_symbols = __commonJS({
     var lsp = __importStar(require_main4());
     var ts = __importStar(require("typescript/lib/tsserverlibrary"));
     var api_1 = require_api_bundle();
-    var config_1 = require_config();
+    var lsp_converters_1 = require_lsp_converters();
     var utils_1 = require_utils();
     function onDocumentSymbol(session, params) {
       return __async(this, null, function* () {
-        var _a3, _b;
         const lsInfo = session.getLSAndScriptInfo(params.textDocument);
         if (lsInfo === null) {
           return null;
         }
         const { scriptInfo, languageService } = lsInfo;
         const isHtmlFile = params.textDocument.uri.endsWith(".html");
-        const [config] = yield (0, config_1.getWorkspaceConfiguration)(session.connection, [
-          { scopeUri: params.textDocument.uri, section: "angular.documentSymbols" }
-        ]);
-        const isEnabled = (config === null || config === void 0 ? void 0 : config.enabled) !== false;
-        if (!isEnabled) {
+        const config = yield (0, lsp_converters_1.getDocumentSymbolsConfig)(session.connection, params.textDocument.uri);
+        if (!config.enabled) {
           return null;
         }
         if (isHtmlFile) {
-          if (isEnabled && (0, api_1.isNgLanguageService)(languageService)) {
+          if ((0, api_1.isNgLanguageService)(languageService)) {
             const templateSymbols2 = languageService.getTemplateDocumentSymbols(scriptInfo.fileName, {
-              showImplicitForVariables: (_a3 = config === null || config === void 0 ? void 0 : config.showImplicitForVariables) !== null && _a3 !== void 0 ? _a3 : false
+              showImplicitForVariables: config.showImplicitForVariables
             });
             if (templateSymbols2.length > 0) {
-              return convertTemplateSymbols(templateSymbols2, scriptInfo);
+              return (0, lsp_converters_1.convertTemplateSymbols)(templateSymbols2, (span) => (0, utils_1.tsTextSpanToLspRange)(scriptInfo, span));
             }
           }
           return null;
@@ -309389,7 +309532,7 @@ var require_document_symbols = __commonJS({
         let templateSymbols = [];
         if ((0, api_1.isNgLanguageService)(languageService)) {
           templateSymbols = languageService.getTemplateDocumentSymbols(scriptInfo.fileName, {
-            showImplicitForVariables: (_b = config === null || config === void 0 ? void 0 : config.showImplicitForVariables) !== null && _b !== void 0 ? _b : false
+            showImplicitForVariables: config.showImplicitForVariables
           });
         }
         const navigationTree = languageService.getNavigationTree(scriptInfo.fileName);
@@ -309414,6 +309557,7 @@ var require_document_symbols = __commonJS({
       if (templateSymbols.length === 0) {
         return;
       }
+      const spanToRange = (span) => (0, utils_1.tsTextSpanToLspRange)(scriptInfo, span);
       const symbolsByClass = /* @__PURE__ */ new Map();
       const symbolsWithoutClass = [];
       for (const symbol of templateSymbols) {
@@ -309429,14 +309573,14 @@ var require_document_symbols = __commonJS({
         if (tsSymbol.kind === lsp.SymbolKind.Class) {
           const classTemplateSymbols = symbolsByClass.get(tsSymbol.name);
           if (classTemplateSymbols && classTemplateSymbols.length > 0) {
-            const converted = convertTemplateSymbols(classTemplateSymbols, scriptInfo);
+            const converted = (0, lsp_converters_1.convertTemplateSymbols)(classTemplateSymbols, spanToRange);
             addTemplateSymbolsToClass(tsSymbol, converted);
             symbolsByClass.delete(tsSymbol.name);
           }
         }
       }
       if (symbolsWithoutClass.length > 0) {
-        const converted = convertTemplateSymbols(symbolsWithoutClass, scriptInfo);
+        const converted = (0, lsp_converters_1.convertTemplateSymbols)(symbolsWithoutClass, spanToRange);
         for (const tsSymbol of tsSymbols) {
           if (tsSymbol.kind === lsp.SymbolKind.Class) {
             addTemplateSymbolsToClass(tsSymbol, converted);
@@ -309446,17 +309590,13 @@ var require_document_symbols = __commonJS({
       }
     }
     function addTemplateSymbolsToClass(classSymbol, templateSymbols) {
+      if (templateSymbols.length === 0) {
+        return;
+      }
       if (!classSymbol.children) {
         classSymbol.children = [];
       }
-      const templateContainer = {
-        name: "(template)",
-        kind: lsp.SymbolKind.Namespace,
-        range: templateSymbols[0].range,
-        selectionRange: templateSymbols[0].selectionRange,
-        children: templateSymbols
-      };
-      classSymbol.children.push(templateContainer);
+      classSymbol.children.push((0, lsp_converters_1.createTemplateContainerSymbol)(templateSymbols));
     }
     function filterNavigationTreeToTemplateClasses(tree, scriptInfo, classNamesWithTemplates) {
       const result = [];
@@ -309509,7 +309649,7 @@ var require_document_symbols = __commonJS({
               const childRange = filteredChildren[0].range;
               return {
                 name: item.text || "",
-                kind: scriptElementKindToSymbolKind(item.kind),
+                kind: (0, lsp_converters_1.scriptElementKindToSymbolKind)(item.kind),
                 range: childRange,
                 selectionRange: childRange,
                 children: filteredChildren
@@ -309519,7 +309659,7 @@ var require_document_symbols = __commonJS({
             const selectionRange = item.nameSpan !== void 0 ? (0, utils_1.tsTextSpanToLspRange)(scriptInfo, item.nameSpan) : range;
             return {
               name: item.text || "",
-              kind: scriptElementKindToSymbolKind(item.kind),
+              kind: (0, lsp_converters_1.scriptElementKindToSymbolKind)(item.kind),
               range,
               selectionRange,
               children: filteredChildren
@@ -309528,94 +309668,6 @@ var require_document_symbols = __commonJS({
         }
       }
       return null;
-    }
-    function scriptElementKindToSymbolKind(kind) {
-      switch (kind) {
-        case ts.ScriptElementKind.moduleElement:
-          return lsp.SymbolKind.Module;
-        case ts.ScriptElementKind.classElement:
-          return lsp.SymbolKind.Class;
-        case ts.ScriptElementKind.localClassElement:
-          return lsp.SymbolKind.Class;
-        case ts.ScriptElementKind.interfaceElement:
-          return lsp.SymbolKind.Interface;
-        case ts.ScriptElementKind.typeElement:
-          return lsp.SymbolKind.TypeParameter;
-        case ts.ScriptElementKind.enumElement:
-          return lsp.SymbolKind.Enum;
-        case ts.ScriptElementKind.enumMemberElement:
-          return lsp.SymbolKind.EnumMember;
-        case ts.ScriptElementKind.variableElement:
-          return lsp.SymbolKind.Variable;
-        case ts.ScriptElementKind.localVariableElement:
-          return lsp.SymbolKind.Variable;
-        case ts.ScriptElementKind.functionElement:
-          return lsp.SymbolKind.Function;
-        case ts.ScriptElementKind.localFunctionElement:
-          return lsp.SymbolKind.Function;
-        case ts.ScriptElementKind.memberFunctionElement:
-          return lsp.SymbolKind.Method;
-        case ts.ScriptElementKind.memberGetAccessorElement:
-          return lsp.SymbolKind.Property;
-        case ts.ScriptElementKind.memberSetAccessorElement:
-          return lsp.SymbolKind.Property;
-        case ts.ScriptElementKind.memberVariableElement:
-          return lsp.SymbolKind.Field;
-        case ts.ScriptElementKind.constructorImplementationElement:
-          return lsp.SymbolKind.Constructor;
-        case ts.ScriptElementKind.callSignatureElement:
-          return lsp.SymbolKind.Function;
-        case ts.ScriptElementKind.indexSignatureElement:
-          return lsp.SymbolKind.Key;
-        case ts.ScriptElementKind.constructSignatureElement:
-          return lsp.SymbolKind.Constructor;
-        case ts.ScriptElementKind.parameterElement:
-          return lsp.SymbolKind.Variable;
-        case ts.ScriptElementKind.typeParameterElement:
-          return lsp.SymbolKind.TypeParameter;
-        case ts.ScriptElementKind.constElement:
-          return lsp.SymbolKind.Constant;
-        case ts.ScriptElementKind.letElement:
-          return lsp.SymbolKind.Variable;
-        case ts.ScriptElementKind.alias:
-          return lsp.SymbolKind.Variable;
-        default:
-          return lsp.SymbolKind.Variable;
-      }
-    }
-    function convertTemplateSymbols(symbols, scriptInfo) {
-      const result = [];
-      for (const symbol of symbols) {
-        const converted = convertTemplateSymbol(symbol, scriptInfo);
-        if (converted) {
-          result.push(converted);
-        }
-      }
-      return result;
-    }
-    function convertTemplateSymbol(symbol, scriptInfo) {
-      if (!symbol.spans || symbol.spans.length === 0) {
-        return null;
-      }
-      const range = (0, utils_1.tsTextSpanToLspRange)(scriptInfo, symbol.spans[0]);
-      const selectionRange = symbol.nameSpan ? (0, utils_1.tsTextSpanToLspRange)(scriptInfo, symbol.nameSpan) : range;
-      const children = [];
-      if (symbol.childItems) {
-        for (const child of symbol.childItems) {
-          const childSymbol = convertTemplateSymbol(child, scriptInfo);
-          if (childSymbol) {
-            children.push(childSymbol);
-          }
-        }
-      }
-      const kind = symbol.lspKind !== void 0 ? symbol.lspKind : scriptElementKindToSymbolKind(symbol.kind);
-      return {
-        name: symbol.text,
-        kind,
-        range,
-        selectionRange,
-        children: children.length > 0 ? children : void 0
-      };
     }
   }
 });
